@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SyntaxGuard - Smart Error Recovery</title>
+
+  <style>
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', sans-serif;
+      background: #f4f6f8;
+      color: #333;
+    }
+
+    header {
+      background-color: #003366;
+      color: #fff;
+      padding: 20px;
+      text-align: center;
+    }
+
+    main {
+      max-width: 1000px;
+      margin: auto;
+      padding: 20px;
+    }
+
+    section {
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      padding: 30px;
+      margin: 20px 0;
+    }
+
+    h2 {
+      color: #003366;
+      border-bottom: 2px solid #003366;
+      padding-bottom: 5px;
+    }
+
+    textarea {
+      width: 100%;
+      height: 180px;
+      font-family: monospace;
+      font-size: 14px;
+      padding: 15px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      margin-bottom: 15px;
+      background: #fefefe;
+    }
+
+    button.recover-btn {
+      background-color: #003366;
+      color: white;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 5px;
+      font-size: 16px;
+      cursor: pointer;
+      transition: background 0.3s;
+      margin-top: 10px;
+    }
+
+    button.recover-btn:hover {
+      background-color: #00509e;
+    }
+
+    pre {
+      background: #f0f0f0;
+      padding: 15px;
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+
+    #treeContainer {
+      background: #f9f9f9;
+      padding: 15px;
+      border-radius: 8px;
+      overflow-x: auto;
+      margin-top: 20px;
+      border: 1px solid #ccc;
+    }
+
+    footer {
+      background: #003366;
+      color: white;
+      text-align: center;
+      padding: 15px 0;
+      margin-top: 40px;
+    }
+  </style>
+
+  <!-- Mermaid.js -->
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: false });
+
+    window.recoverCode = async function () {
+      const language = document.getElementById("language").value;
+      const input = document.getElementById("codeInput").value.split("\n");
+      const declared = new Set();
+      const recovered = [];
+
+      let mermaidTree = "graph TD;\n  Start((Start))\n";
+      let nodeCounter = 0;
+
+      function node(label) {
+        const id = "N" + (nodeCounter++);
+        mermaidTree += `  ${id}["${label}"]\n`;
+        return id;
+      }
+
+      function buildExpressionTree(expr) {
+        const tokens = expr.match(/[a-zA-Z_][a-zA-Z0-9_]*|\d+|[+\-*/()]/g) || [];
+        if (tokens.length === 1) return node("ID/NUM: " + tokens[0]);
+
+        // Simple binary expression a + b
+        let opIndex = tokens.findIndex(t => ['+', '-', '*', '/'].includes(t));
+        if (opIndex > 0 && opIndex < tokens.length - 1) {
+          const op = tokens[opIndex];
+          const left = tokens.slice(0, opIndex).join("");
+          const right = tokens.slice(opIndex + 1).join("");
+
+          const opNode = node("op: " + op);
+          const leftNode = buildExpressionTree(left);
+          const rightNode = buildExpressionTree(right);
+          mermaidTree += `  ${opNode} --> ${leftNode}\n`;
+          mermaidTree += `  ${opNode} --> ${rightNode}\n`;
+          return opNode;
+        }
+
+        return node("expr: " + expr);
+      }
+
+      input.forEach((line) => {
+        const raw = line.trim();
+        if (!raw) return;
+
+        const tokens = raw.split(/[^a-zA-Z0-9_]+/).filter(Boolean);
+        let recoveredLine = raw;
+
+        if (["int", "float", "char", "double"].includes(tokens[0])) {
+          const varName = tokens[1];
+          declared.add(varName);
+          if (!raw.endsWith(";")) recoveredLine += ";";
+          recovered.push(recoveredLine);
+
+          const decl = node("declaration");
+          const typeNode = node("type: " + tokens[0]);
+          const idNode = node("id: " + varName);
+          mermaidTree += `  Start --> ${decl}\n`;
+          mermaidTree += `  ${decl} --> ${typeNode}\n`;
+          mermaidTree += `  ${decl} --> ${idNode}\n`;
+        } else if (raw.includes("=")) {
+          const parts = raw.replace(";", "").split("=");
+          const lhs = parts[0].trim();
+          const rhs = parts[1].trim();
+
+          if (!declared.has(lhs)) {
+            recovered.unshift(`int ${lhs}; // auto-declared`);
+            declared.add(lhs);
+          }
+
+          if (!raw.endsWith(";")) recoveredLine += ";";
+          recovered.push(recoveredLine);
+
+          const assign = node("assignment");
+          const lhsNode = node("id: " + lhs);
+          const eqNode = node("=");
+          const exprNode = buildExpressionTree(rhs);
+          mermaidTree += `  Start --> ${assign}\n`;
+          mermaidTree += `  ${assign} --> ${lhsNode}\n`;
+          mermaidTree += `  ${assign} --> ${eqNode}\n`;
+          mermaidTree += `  ${assign} --> ${exprNode}\n`;
+        } else {
+          recovered.push(recoveredLine);
+        }
+      });
+
+      // Update recovered code
+      const output = document.getElementById("recoveredOutput");
+      output.style.opacity = 0;
+      setTimeout(() => {
+        output.textContent = recovered.join("\n");
+        output.style.opacity = 1;
+      }, 200);
+
+      // Show parse tree
+      const treeBox = document.getElementById("syntaxTreeDiagram");
+      treeBox.textContent = mermaidTree;
+      await mermaid.run({ nodes: [treeBox] });
+    };
+  </script>
+</head>
+
+<body>
+  <header>
+    <h1>SyntaxGuard</h1>
+    <p>Smart Error Detection & Parse Tree Visualizer</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>Try It Yourself</h2>
+      <label for="language"><strong>Select Language:</strong></label>
+      <select id="language">
+        <option value="c">C</option>
+        <option value="java">Java</option>
+        <option value="python">Python</option>
+      </select>
+      <br><br>
+      <textarea id="codeInput" placeholder="Paste your code here..."></textarea>
+      <button class="recover-btn" onclick="recoverCode()">Detect & Recover</button>
+
+      <h3>Recovered Output:</h3>
+      <pre id="recoveredOutput"></pre>
+    </section>
+
+    <section>
+      <h3>Visual Parse Tree:</h3>
+      <div id="treeContainer">
+        <pre class="mermaid" id="syntaxTreeDiagram"></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Team Avengers | Ayush, Akshat, Anurag, Gaurav</p>
+  </footer>
+</body>
+</html>
